@@ -14,6 +14,8 @@ from app.db.session import get_db
 from app.models.auth import RefreshToken
 from app.models.user import User
 from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, TokenResponse
+from app.services.events import enqueue_auth_event
+from app.services.outbox import publish_pending_outbox_events
 
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -50,7 +52,9 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse
         expires_at=datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days),
     )
     db.add(token_row)
+    enqueue_auth_event(db, "auth.login_succeeded", user)
     db.commit()
+    publish_pending_outbox_events(db, limit=10)
 
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
@@ -72,6 +76,9 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenResp
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
 
     access_token = create_access_token(_build_access_payload(user))
+    enqueue_auth_event(db, "auth.token_refreshed", user)
+    db.commit()
+    publish_pending_outbox_events(db, limit=10)
     return TokenResponse(access_token=access_token, refresh_token=payload.refresh_token)
 
 
@@ -83,5 +90,8 @@ def logout(payload: LogoutRequest, db: Session = Depends(get_db)) -> dict:
     if token_row and token_row.revoked_at is None:
         token_row.revoked_at = datetime.now(timezone.utc)
         db.add(token_row)
+        user = db.query(User).filter(User.id == token_row.user_id_fk).first()
+        enqueue_auth_event(db, "auth.logout", user)
         db.commit()
+        publish_pending_outbox_events(db, limit=10)
     return {"message": "Logged out successfully"}

@@ -44,6 +44,24 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     revoked_at TIMESTAMP NULL
 );
 
+CREATE TABLE IF NOT EXISTS outbox_events (
+    id SERIAL PRIMARY KEY,
+    event_id VARCHAR(36) NOT NULL UNIQUE,
+    topic VARCHAR(120) NOT NULL,
+    message_key VARCHAR(120) NOT NULL,
+    event_type VARCHAR(120) NOT NULL,
+    aggregate_type VARCHAR(80) NOT NULL,
+    aggregate_id VARCHAR(120) NOT NULL,
+    payload JSONB NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    last_error TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    published_at TIMESTAMP NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_stores_lat_lon ON stores(latitude, longitude);
 CREATE INDEX IF NOT EXISTS idx_stores_status ON stores(status);
 CREATE INDEX IF NOT EXISTS idx_stores_store_type ON stores(store_type);
@@ -51,3 +69,5 @@ CREATE INDEX IF NOT EXISTS idx_stores_zip ON stores(address_postal_code);
 CREATE INDEX IF NOT EXISTS idx_store_services_name ON store_services(service_name);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token_hash ON refresh_tokens(token_hash);
+CREATE INDEX IF NOT EXISTS idx_outbox_status_next_attempt ON outbox_events(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_aggregate ON outbox_events(aggregate_type, aggregate_id);

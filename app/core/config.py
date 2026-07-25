@@ -20,6 +20,19 @@ class Settings(BaseSettings):
     cache_backend: str = "memory"
     redis_url: str = "redis://localhost:6379/0"
 
+    kafka_enabled: bool = False
+    kafka_bootstrap_servers: str = "localhost:9092"
+    kafka_client_id: str = "store-locator-api"
+    kafka_store_events_topic: str = "store-events"
+    kafka_user_events_topic: str = "user-events"
+    kafka_auth_events_topic: str = "auth-events"
+
+    celery_broker_url: str = "redis://localhost:6379/1"
+    celery_result_backend: str = "redis://localhost:6379/2"
+    outbox_publish_batch_size: int = 50
+    outbox_retry_base_seconds: int = 30
+    outbox_retry_max_seconds: int = 1800
+
     geocoder_provider: str = "nominatim"
     geocoder_user_agent: str = "store-locator-app"
     search_results_limit: int = 100

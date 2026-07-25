@@ -3,6 +3,7 @@ from app.db.session import engine, sessionLocal
 from app.models.store import Store, StoreService
 from app.models.user import User
 from app.models.auth import RefreshToken
+from app.models.outbox import OutboxEvent
 from app.core.security import hash_password
 
 Base.metadata.create_all(bind=engine)

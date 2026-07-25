@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from sqlalchemy import text
 
 from fastapi import FastAPI
@@ -9,9 +11,20 @@ from app.api.public_stores import router as public_stores_router
 from app.core.config import settings
 from app.db.session import engine
 from app.services.cache import cache
+from app.services.kafka import kafka_publisher
 
 
-app = FastAPI(title=settings.app_name, version=settings.app_version)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start and stop process-level integrations."""
+    kafka_publisher.start()
+    try:
+        yield
+    finally:
+        kafka_publisher.stop()
+
+
+app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
 
 
 def _database_health() -> dict[str, str]:
@@ -34,9 +47,11 @@ def health():
     """Return combined application, database, and cache health details."""
     database_status = _database_health()
     redis_status = _redis_health()
+    kafka_status = kafka_publisher.health_status()
     overall_status = (
         "ok"
         if database_status["status"] == "ok" and redis_status["status"] in {"ok", "fallback"}
+        and kafka_status["status"] in {"ok", "disabled"}
         else "error"
     )
     return {
@@ -48,6 +63,7 @@ def health():
         },
         "database": database_status,
         "redis": redis_status,
+        "kafka": kafka_status,
     }
 
 @app.get("/")

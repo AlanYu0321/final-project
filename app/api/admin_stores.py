@@ -7,6 +7,8 @@ from app.models.store import Store, StoreService
 from app.models.user import User
 from app.schemas.store import CsvImportResult, StoreCreateRequest, StoreResponse, StoreUpdateRequest
 from app.services.csv_import import import_stores_csv
+from app.services.events import enqueue_store_event, enqueue_store_import_event
+from app.services.outbox import publish_pending_outbox_events
 
 
 router = APIRouter(prefix="/api/admin/stores", tags=["admin-stores"])
@@ -48,7 +50,7 @@ def _replace_services(store: Store, services: list[str]) -> None:
 def create_store(
     payload: StoreCreateRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin", "marketer")),
+    current_user: User = Depends(require_roles("admin", "marketer")),
 ) -> StoreResponse:
     """Create a new store record for authorized admin or marketer users."""
     existing = db.query(Store).filter(Store.store_id == payload.store_id).first()
@@ -73,8 +75,10 @@ def create_store(
     _replace_services(store, payload.services)
 
     db.add(store)
+    enqueue_store_event(db, "store.created", store, actor=current_user)
     db.commit()
     db.refresh(store)
+    publish_pending_outbox_events(db, limit=10)
     return _store_to_response(store)
 
 
@@ -95,7 +99,12 @@ def get_store(
     _: User = Depends(require_roles("admin", "marketer", "viewer")),
 ) -> StoreResponse:
     """Return one store by store_id or raise a 404 response."""
-    store = db.query(Store).options(selectinload(Store.services)).filter(Store.store_id == store_id).first()
+    store = (
+        db.query(Store)
+        .options(selectinload(Store.services))
+        .filter(Store.store_id == store_id)
+        .first()
+    )
     if not store:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Store not found")
     return _store_to_response(store)
@@ -106,10 +115,16 @@ def update_store(
     store_id: str,
     payload: StoreUpdateRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin", "marketer")),
+    current_user: User = Depends(require_roles("admin", "marketer")),
 ) -> StoreResponse:
     """Apply allowed partial updates to a store record."""
-    store = db.query(Store).options(selectinload(Store.services)).filter(Store.store_id == store_id).first()
+    store = (
+        db.query(Store)
+        .options(selectinload(Store.services))
+        .filter(Store.store_id == store_id)
+        .with_for_update()
+        .first()
+    )
     if not store:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Store not found")
 
@@ -128,8 +143,10 @@ def update_store(
         _replace_services(store, updates["services"])
 
     db.add(store)
+    enqueue_store_event(db, "store.updated", store, actor=current_user)
     db.commit()
     db.refresh(store)
+    publish_pending_outbox_events(db, limit=10)
     return _store_to_response(store)
 
 
@@ -137,16 +154,18 @@ def update_store(
 def delete_store(
     store_id: str,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin", "marketer")),
+    current_user: User = Depends(require_roles("admin", "marketer")),
 ) -> dict:
     """Deactivate a store without deleting its database row."""
-    store = db.query(Store).filter(Store.store_id == store_id).first()
+    store = db.query(Store).filter(Store.store_id == store_id).with_for_update().first()
     if not store:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Store not found")
 
     store.status = "inactive"
     db.add(store)
+    enqueue_store_event(db, "store.deactivated", store, actor=current_user)
     db.commit()
+    publish_pending_outbox_events(db, limit=10)
     return {"message": "Store deactivated"}
 
 
@@ -154,7 +173,11 @@ def delete_store(
 def import_stores(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin", "marketer")),
+    current_user: User = Depends(require_roles("admin", "marketer")),
 ) -> CsvImportResult:
     """Import stores from an uploaded CSV file."""
-    return import_stores_csv(file=file, db=db)
+    result = import_stores_csv(file=file, db=db)
+    enqueue_store_import_event(db, result, actor=current_user)
+    db.commit()
+    publish_pending_outbox_events(db, limit=10)
+    return result

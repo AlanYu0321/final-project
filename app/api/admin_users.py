@@ -8,6 +8,8 @@ from app.core.security import hash_password
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.user import UserCreateRequest, UserResponse, UserUpdateRequest
+from app.services.events import enqueue_user_event
+from app.services.outbox import publish_pending_outbox_events
 
 
 router = APIRouter(prefix="/api/admin/users", tags=["admin-users"])
@@ -29,7 +31,7 @@ def _user_to_response(user: User) -> UserResponse:
 def create_user(
     payload: UserCreateRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin")),
+    current_user: User = Depends(require_roles("admin")),
 ) -> UserResponse:
     """Create an active user with a generated public user id."""
     existing = db.query(User).filter(User.email == payload.email).first()
@@ -44,8 +46,10 @@ def create_user(
         is_active=True,
     )
     db.add(user)
+    enqueue_user_event(db, "user.created", user, actor=current_user)
     db.commit()
     db.refresh(user)
+    publish_pending_outbox_events(db, limit=10)
     return _user_to_response(user)
 
 
@@ -64,10 +68,10 @@ def update_user(
     user_id: str,
     payload: UserUpdateRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin")),
+    current_user: User = Depends(require_roles("admin")),
 ) -> UserResponse:
     """Apply role or active-state updates to a user."""
-    user = db.query(User).filter(User.user_id == user_id).first()
+    user = db.query(User).filter(User.user_id == user_id).with_for_update().first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
@@ -78,8 +82,10 @@ def update_user(
         user.is_active = updates["is_active"]
 
     db.add(user)
+    enqueue_user_event(db, "user.updated", user, actor=current_user)
     db.commit()
     db.refresh(user)
+    publish_pending_outbox_events(db, limit=10)
     return _user_to_response(user)
 
 
@@ -87,14 +93,16 @@ def update_user(
 def delete_user(
     user_id: str,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin")),
+    current_user: User = Depends(require_roles("admin")),
 ) -> dict:
     """Deactivate a user without deleting the database row."""
-    user = db.query(User).filter(User.user_id == user_id).first()
+    user = db.query(User).filter(User.user_id == user_id).with_for_update().first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     user.is_active = False
     db.add(user)
+    enqueue_user_event(db, "user.deactivated", user, actor=current_user)
     db.commit()
+    publish_pending_outbox_events(db, limit=10)
     return {"message": "User deactivated"}

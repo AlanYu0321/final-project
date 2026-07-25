@@ -98,6 +98,7 @@ def import_stores_csv(file: UploadFile, db: Session) -> CsvImportResult:
                     db.query(Store)
                     .options(selectinload(Store.services))
                     .filter(Store.store_id == payload.store_id)
+                    .with_for_update()
                     .first()
                 )
 
@@ -150,7 +151,7 @@ def import_stores_csv(file: UploadFile, db: Session) -> CsvImportResult:
         if errors:
             db.rollback()
         else:
-            db.commit()
+            db.flush()
 
     except Exception:
         db.rollback()
