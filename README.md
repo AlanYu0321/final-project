@@ -1,6 +1,6 @@
 # Store Locator API
 
-FastAPI backend for searching retail store locations and managing store and user data. The app includes public location search, JWT authentication, role-based admin routes, CSV imports, PostgreSQL persistence, optional Redis caching/rate limiting, and optional Kafka event publishing through a transactional outbox.
+FastAPI backend for searching retail store locations and managing store and user data. The app includes public location search, JWT authentication, role-based admin routes, CSV imports, PostgreSQL persistence, optional Redis caching/rate limiting, optional Kafka event publishing through a transactional outbox, and optional MongoDB-backed search/activity logs.
 
 ## Features
 
@@ -15,6 +15,8 @@ FastAPI backend for searching retail store locations and managing store and user
 - PostgreSQL-backed application data
 - Optional Redis cache and rate limiter backend
 - Optional Kafka publishing for auth, store, and user lifecycle events
+- Optional MongoDB search logs and admin activity/audit logs
+- Admin endpoints for reading MongoDB search and audit logs
 - Celery task for publishing queued outbox events
 - SQLite-backed pytest fixtures for local tests
 
@@ -23,12 +25,12 @@ FastAPI backend for searching retail store locations and managing store and user
 ```text
 app/
   main.py              FastAPI app entry point and health checks
-  api/                 Auth, public store, admin store, and admin user routes
+  api/                 Auth, public store, admin store, admin user, and activity routes
   core/                Configuration, security, permissions, and rate limiting
   db/                  SQLAlchemy session, metadata, SQL schema, and seed script
   models/              SQLAlchemy ORM models
   schemas/             Pydantic request and response schemas
-  services/            Search, geocoding, cache, CSV import, Kafka, and outbox logic
+  services/            Search, geocoding, cache, CSV import, Kafka, MongoDB, and outbox logic
   utils/               Distance, hours, and validation helpers
   workers/             Celery app and outbox publishing task
   tests/               Pytest test suite
@@ -36,12 +38,17 @@ app/
 
 Sample store datasets are included as `stores_50.csv` and `stores_1000.csv`.
 
+## System Design
+
+Open `system-design.html` in a browser for the architecture view, request flows, MongoDB document examples, and operational failure-handling notes.
+
 ## Requirements
 
 - Python 3.12 recommended
 - PostgreSQL for running the application locally
 - Redis optional unless `CACHE_BACKEND=redis` or Celery is used
 - Kafka optional unless `KAFKA_ENABLED=true`
+- MongoDB optional unless `MONGO_ENABLED=true`
 - Python dependencies from `requirements.txt`
 
 ## Configuration
@@ -72,6 +79,12 @@ KAFKA_CLIENT_ID=store-locator-api
 KAFKA_STORE_EVENTS_TOPIC=store-events
 KAFKA_USER_EVENTS_TOPIC=user-events
 KAFKA_AUTH_EVENTS_TOPIC=auth-events
+
+MONGO_ENABLED=false
+MONGO_URL=mongodb://localhost:27017
+MONGO_DATABASE=store_locator
+MONGO_SEARCH_LOGS_COLLECTION=search_logs
+MONGO_ACTIVITY_LOGS_COLLECTION=activity_logs
 
 CELERY_BROKER_URL=redis://localhost:6379/1
 CELERY_RESULT_BACKEND=redis://localhost:6379/2
@@ -129,7 +142,7 @@ The API runs at `http://127.0.0.1:8000`. Interactive docs are available at `http
 
 ## Docker Compose
 
-Docker Compose starts the API, PostgreSQL, Redis, Kafka, and a Celery worker:
+Docker Compose starts the API, PostgreSQL, Redis, Kafka, MongoDB, and a Celery worker:
 
 ```bash
 docker compose up --build
@@ -141,6 +154,7 @@ The compose configuration uses:
 - PostgreSQL: `localhost:5432`
 - Redis: `localhost:6379`
 - Kafka: `localhost:9092`
+- MongoDB: `localhost:27017`
 
 Seed the default users after the services are running:
 
@@ -153,7 +167,7 @@ docker compose exec api python -m app.db.insert_data
 | Method | Path | Description | Auth |
 | --- | --- | --- | --- |
 | `GET` | `/` | Root greeting | No |
-| `GET` | `/health` | App, database, cache, and Kafka health | No |
+| `GET` | `/health` | App, database, cache, Kafka, and MongoDB health | No |
 | `POST` | `/api/auth/login` | Login and receive access/refresh tokens | No |
 | `POST` | `/api/auth/refresh` | Refresh an access token | No |
 | `POST` | `/api/auth/logout` | Revoke a refresh token | No |
@@ -168,6 +182,8 @@ docker compose exec api python -m app.db.insert_data
 | `GET` | `/api/admin/users/` | List users | Admin |
 | `PUT` | `/api/admin/users/{user_id}` | Update a user | Admin |
 | `DELETE` | `/api/admin/users/{user_id}` | Deactivate a user | Admin |
+| `GET` | `/api/admin/activity/search-logs` | List MongoDB search logs | Admin |
+| `GET` | `/api/admin/activity/audit-logs` | List MongoDB audit/activity logs | Admin |
 
 ## Usage Examples
 
@@ -251,6 +267,20 @@ curl -X POST http://127.0.0.1:8000/api/admin/stores/import \
   -F "file=@stores_50.csv"
 ```
 
+### Read MongoDB Search Logs
+
+```bash
+curl http://127.0.0.1:8000/api/admin/activity/search-logs?limit=25 \
+  -H "Authorization: Bearer <access_token>"
+```
+
+### Read MongoDB Audit Logs
+
+```bash
+curl http://127.0.0.1:8000/api/admin/activity/audit-logs?limit=25 \
+  -H "Authorization: Bearer <access_token>"
+```
+
 ## CSV Format
 
 CSV import expects these headers in this order:
@@ -294,6 +324,13 @@ Public store search is rate limited per client IP:
 - 100 requests per hour
 
 When `KAFKA_ENABLED=true`, auth, user, store, and CSV import events are written to the outbox table in the same database transaction and then published to Kafka. API requests attempt to publish a small batch immediately. The Celery worker can also publish pending events with the `outbox.publish_pending` task.
+
+When `MONGO_ENABLED=true`, MongoDB stores flexible analytics documents that are useful for operational visibility and dashboards:
+
+- `search_logs`: public search mode, original query, filters, resolved coordinates, result count, client IP, and timestamp
+- `activity_logs`: auth/admin event type, actor, entity, event data, and timestamp
+
+MongoDB writes happen after PostgreSQL commits and are best-effort. If MongoDB is unavailable, the core API request still succeeds and `/health` reports the MongoDB error. Recent logs are available to admins at `/api/admin/activity/search-logs` and `/api/admin/activity/audit-logs`.
 
 ## Testing
 

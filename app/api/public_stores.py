@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.core.rate_limit import rate_limit_public_search
+from app.core.rate_limit import _client_ip, rate_limit_public_search
 from app.db.session import get_db
 from app.schemas.store import StoreSearchRequest, StoreSearchResponse
 from app.services.geocoding import (
@@ -11,10 +11,30 @@ from app.services.geocoding import (
     geocode_address,
     geocode_postal_code,
 )
+from app.services.mongodb import mongo_analytics
 from app.services.search import search_stores
 
 
 router = APIRouter(prefix="/api/stores", tags=["public-stores"])
+
+
+def _search_mode(payload: StoreSearchRequest) -> str:
+    """Return the user-supplied search mode for analytics logs."""
+    if payload.address:
+        return "address"
+    if payload.postal_code:
+        return "postal_code"
+    return "coordinates"
+
+
+def _search_query(payload: StoreSearchRequest) -> dict[str, str | float | None]:
+    """Return the original user-supplied location query for analytics logs."""
+    return {
+        "address": payload.address,
+        "postal_code": payload.postal_code,
+        "latitude": payload.latitude,
+        "longitude": payload.longitude,
+    }
 
 
 @router.post("/search", response_model=StoreSearchResponse)
@@ -50,7 +70,7 @@ def search_store_locations(
             detail="Geocoding service unavailable",
         ) from exc
 
-    return search_stores(
+    result = search_stores(
         db=db,
         latitude=latitude,
         longitude=longitude,
@@ -59,3 +79,20 @@ def search_store_locations(
         store_types=payload.store_types,
         open_now=payload.open_now,
     )
+    mongo_analytics.record_search(
+        client_ip=_client_ip(request),
+        search_mode=_search_mode(payload),
+        query=_search_query(payload),
+        filters={
+            "radius_miles": payload.radius_miles,
+            "services": payload.services,
+            "store_types": payload.store_types,
+            "open_now": payload.open_now,
+        },
+        resolved_location={
+            "latitude": latitude,
+            "longitude": longitude,
+        },
+        result_count=result.metadata.result_count,
+    )
+    return result

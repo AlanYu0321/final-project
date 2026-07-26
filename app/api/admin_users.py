@@ -9,6 +9,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.user import UserCreateRequest, UserResponse, UserUpdateRequest
 from app.services.events import enqueue_user_event
+from app.services.mongodb import mongo_analytics
 from app.services.outbox import publish_pending_outbox_events
 
 
@@ -50,6 +51,17 @@ def create_user(
     db.commit()
     db.refresh(user)
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="user.created",
+        entity_type="user",
+        entity_id=user.user_id,
+        actor=current_user,
+        data={
+            "email": user.email,
+            "role": user.role,
+            "is_active": user.is_active,
+        },
+    )
     return _user_to_response(user)
 
 
@@ -86,6 +98,18 @@ def update_user(
     db.commit()
     db.refresh(user)
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="user.updated",
+        entity_type="user",
+        entity_id=user.user_id,
+        actor=current_user,
+        data={
+            "updated_fields": sorted(updates.keys()),
+            "email": user.email,
+            "role": user.role,
+            "is_active": user.is_active,
+        },
+    )
     return _user_to_response(user)
 
 
@@ -105,4 +129,15 @@ def delete_user(
     enqueue_user_event(db, "user.deactivated", user, actor=current_user)
     db.commit()
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="user.deactivated",
+        entity_type="user",
+        entity_id=user.user_id,
+        actor=current_user,
+        data={
+            "email": user.email,
+            "role": user.role,
+            "is_active": user.is_active,
+        },
+    )
     return {"message": "User deactivated"}

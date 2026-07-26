@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     kafka_user_events_topic: str = "user-events"
     kafka_auth_events_topic: str = "auth-events"
 
+    mongo_enabled: bool = False
+    mongo_url: str = "mongodb://localhost:27017"
+    mongo_database: str = "store_locator"
+    mongo_search_logs_collection: str = "search_logs"
+    mongo_activity_logs_collection: str = "activity_logs"
+
     celery_broker_url: str = "redis://localhost:6379/1"
     celery_result_backend: str = "redis://localhost:6379/2"
     outbox_publish_batch_size: int = 50

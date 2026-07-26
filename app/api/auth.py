@@ -15,6 +15,7 @@ from app.models.auth import RefreshToken
 from app.models.user import User
 from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, TokenResponse
 from app.services.events import enqueue_auth_event
+from app.services.mongodb import mongo_analytics
 from app.services.outbox import publish_pending_outbox_events
 
 
@@ -42,6 +43,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse
     """Authenticate credentials and issue access and refresh tokens."""
     user = db.query(User).filter(User.email == payload.email).first()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
+        mongo_analytics.record_activity(
+            event_type="auth.login_failed",
+            entity_type="auth",
+            entity_id=payload.email,
+            data={"email": payload.email},
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
     access_token = create_access_token(_build_access_payload(user))
@@ -55,6 +62,13 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse
     enqueue_auth_event(db, "auth.login_succeeded", user)
     db.commit()
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="auth.login_succeeded",
+        entity_type="auth",
+        entity_id=user.user_id,
+        actor=user,
+        data={"email": user.email},
+    )
 
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
@@ -79,6 +93,13 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenResp
     enqueue_auth_event(db, "auth.token_refreshed", user)
     db.commit()
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="auth.token_refreshed",
+        entity_type="auth",
+        entity_id=user.user_id,
+        actor=user,
+        data={"email": user.email},
+    )
     return TokenResponse(access_token=access_token, refresh_token=payload.refresh_token)
 
 
@@ -94,4 +115,11 @@ def logout(payload: LogoutRequest, db: Session = Depends(get_db)) -> dict:
         enqueue_auth_event(db, "auth.logout", user)
         db.commit()
         publish_pending_outbox_events(db, limit=10)
+        mongo_analytics.record_activity(
+            event_type="auth.logout",
+            entity_type="auth",
+            entity_id=user.user_id if user else "unknown",
+            actor=user,
+            data={"email": user.email if user else None},
+        )
     return {"message": "Logged out successfully"}

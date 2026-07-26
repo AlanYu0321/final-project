@@ -2,6 +2,8 @@
 /.coverage
 /.pytest_cache
 /.venv
+__pycache__/
+*.py[cod]
 /API_CODE_MAPPING.md
 /BUILD_STEPS.md
 /DETAILED_CODE_GUIDE.md

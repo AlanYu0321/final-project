@@ -8,6 +8,7 @@ from app.models.user import User
 from app.schemas.store import CsvImportResult, StoreCreateRequest, StoreResponse, StoreUpdateRequest
 from app.services.csv_import import import_stores_csv
 from app.services.events import enqueue_store_event, enqueue_store_import_event
+from app.services.mongodb import mongo_analytics
 from app.services.outbox import publish_pending_outbox_events
 
 
@@ -79,6 +80,18 @@ def create_store(
     db.commit()
     db.refresh(store)
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="store.created",
+        entity_type="store",
+        entity_id=store.store_id,
+        actor=current_user,
+        data={
+            "name": store.name,
+            "store_type": store.store_type,
+            "status": store.status,
+            "services": sorted(service.service_name for service in store.services),
+        },
+    )
     return _store_to_response(store)
 
 
@@ -147,6 +160,17 @@ def update_store(
     db.commit()
     db.refresh(store)
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="store.updated",
+        entity_type="store",
+        entity_id=store.store_id,
+        actor=current_user,
+        data={
+            "updated_fields": sorted(updates.keys()),
+            "status": store.status,
+            "services": sorted(service.service_name for service in store.services),
+        },
+    )
     return _store_to_response(store)
 
 
@@ -166,6 +190,13 @@ def delete_store(
     enqueue_store_event(db, "store.deactivated", store, actor=current_user)
     db.commit()
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="store.deactivated",
+        entity_type="store",
+        entity_id=store.store_id,
+        actor=current_user,
+        data={"status": store.status},
+    )
     return {"message": "Store deactivated"}
 
 
@@ -180,4 +211,11 @@ def import_stores(
     enqueue_store_import_event(db, result, actor=current_user)
     db.commit()
     publish_pending_outbox_events(db, limit=10)
+    mongo_analytics.record_activity(
+        event_type="store.imported",
+        entity_type="store_import",
+        entity_id=file.filename or "uploaded-csv",
+        actor=current_user,
+        data=result.model_dump(),
+    )
     return result

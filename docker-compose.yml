@@ -11,6 +11,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       KAFKA_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MONGO_ENABLED: "true"
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DATABASE: store_locator
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
     ports:
@@ -21,6 +24,7 @@ services:
       - postgres
       - redis
       - kafka
+      - mongo
 
   celery-worker:
     build: .
@@ -33,6 +37,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       KAFKA_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MONGO_ENABLED: "true"
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DATABASE: store_locator
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
     volumes:
@@ -41,6 +48,7 @@ services:
       - postgres
       - redis
       - kafka
+      - mongo
 
   postgres:
     image: postgres:16-alpine
@@ -76,6 +84,14 @@ services:
     volumes:
       - kafka-data:/bitnami/kafka
 
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
 volumes:
   postgres-data:
   kafka-data:
+  mongo-data:

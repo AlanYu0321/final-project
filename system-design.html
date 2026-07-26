@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Store Locator API System Design</title>
+  <style>
+    :root {
+      --bg: #f7f8fb;
+      --panel: #ffffff;
+      --ink: #17202a;
+      --muted: #5c6670;
+      --line: #d8dee8;
+      --accent: #1769aa;
+      --accent-soft: #e8f2fb;
+      --store: #eef7ef;
+      --store-border: #7bb47e;
+      --event: #fff6e6;
+      --event-border: #d89c2f;
+      --aux: #f2edfb;
+      --aux-border: #8d72c9;
+      --danger: #fff0f0;
+      --danger-border: #d46a6a;
+      --code: #263238;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      padding: 40px 24px 32px;
+    }
+
+    main {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0 56px;
+    }
+
+    h1,
+    h2,
+    h3 {
+      line-height: 1.2;
+      margin: 0;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4vw, 3.2rem);
+      max-width: 980px;
+    }
+
+    h2 {
+      font-size: 1.45rem;
+      margin-bottom: 14px;
+    }
+
+    h3 {
+      font-size: 1rem;
+      margin-bottom: 8px;
+    }
+
+    p {
+      margin: 0;
+    }
+
+    .subhead {
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 920px;
+      margin-top: 14px;
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 22px;
+    }
+
+    .badge {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      color: var(--muted);
+      padding: 6px 10px;
+      font-size: 0.86rem;
+      white-space: nowrap;
+    }
+
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 22px;
+      margin-top: 18px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      background: #fff;
+    }
+
+    .card p,
+    .card li {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .card ul,
+    .card ol {
+      margin: 10px 0 0;
+      padding-left: 20px;
+    }
+
+    .diagram {
+      display: grid;
+      grid-template-columns: minmax(130px, 0.8fr) minmax(160px, 1fr) minmax(190px, 1.1fr) minmax(170px, 1fr);
+      gap: 12px;
+      align-items: stretch;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .lane {
+      min-width: 150px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .node {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      background: #fff;
+      min-height: 92px;
+    }
+
+    .node strong {
+      display: block;
+      font-size: 0.98rem;
+      margin-bottom: 6px;
+    }
+
+    .node span {
+      display: block;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .primary {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .store {
+      border-color: var(--store-border);
+      background: var(--store);
+    }
+
+    .event {
+      border-color: var(--event-border);
+      background: var(--event);
+    }
+
+    .aux {
+      border-color: var(--aux-border);
+      background: var(--aux);
+    }
+
+    .risk {
+      border-color: var(--danger-border);
+      background: var(--danger);
+    }
+
+    .arrow {
+      align-self: center;
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: 0;
+      text-align: center;
+      min-height: 24px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.94rem;
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid var(--line);
+      padding: 11px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--ink);
+      background: #f9fafc;
+      font-weight: 650;
+    }
+
+    td {
+      color: var(--muted);
+    }
+
+    code,
+    pre {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+
+    code {
+      color: var(--code);
+      background: #eef1f5;
+      border-radius: 4px;
+      padding: 2px 5px;
+    }
+
+    pre {
+      margin: 0;
+      overflow-x: auto;
+      background: #111827;
+      color: #edf2f7;
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 0.86rem;
+      line-height: 1.45;
+    }
+
+    .flow {
+      display: grid;
+      gap: 10px;
+      counter-reset: step;
+    }
+
+    .step {
+      display: grid;
+      grid-template-columns: 42px 1fr;
+      gap: 12px;
+      align-items: start;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 13px;
+      background: #fff;
+    }
+
+    .step::before {
+      counter-increment: step;
+      content: counter(step);
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+
+    .step p {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    footer {
+      color: var(--muted);
+      font-size: 0.86rem;
+      text-align: center;
+      padding: 22px;
+    }
+
+    @media (max-width: 820px) {
+      .grid,
+      .two-col {
+        grid-template-columns: 1fr;
+      }
+
+      header {
+        padding: 30px 18px 26px;
+      }
+
+      main {
+        width: min(100% - 24px, 1180px);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Store Locator API System Design</h1>
+    <p class="subhead">
+      The service uses PostgreSQL for transactional source-of-truth data, Redis for cache and rate limiting,
+      Kafka plus an outbox for reliable event publishing, and MongoDB for flexible search and activity logs.
+    </p>
+    <div class="meta">
+      <span class="badge">FastAPI</span>
+      <span class="badge">PostgreSQL system of record</span>
+      <span class="badge">Optional Redis</span>
+      <span class="badge">Optional Kafka outbox</span>
+      <span class="badge">Optional MongoDB analytics</span>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>High-Level Architecture</h2>
+      <div class="diagram" aria-label="System architecture diagram">
+        <div class="lane">
+          <div class="node primary">
+            <strong>Clients</strong>
+            <span>Public users, admins, marketers, viewers, API docs, curl clients</span>
+          </div>
+          <div class="arrow">requests</div>
+          <div class="node primary">
+            <strong>FastAPI</strong>
+            <span>Routes, validation, auth, role checks, rate limiting, health checks</span>
+          </div>
+        </div>
+
+        <div class="lane">
+          <div class="node store">
+            <strong>PostgreSQL</strong>
+            <span>Stores, services, users, refresh tokens, outbox events</span>
+          </div>
+          <div class="arrow">cache</div>
+          <div class="node aux">
+            <strong>Redis</strong>
+            <span>Optional cache backend and rate limiter backend</span>
+          </div>
+        </div>
+
+        <div class="lane">
+          <div class="node event">
+            <strong>Outbox Table</strong>
+            <span>Transactional event rows created with core database writes</span>
+          </div>
+          <div class="arrow">publish</div>
+          <div class="node event">
+            <strong>Kafka</strong>
+            <span>Auth, user, store, and import lifecycle event topics</span>
+          </div>
+        </div>
+
+        <div class="lane">
+          <div class="node aux">
+            <strong>MongoDB</strong>
+            <span>Best-effort search logs and admin activity documents</span>
+          </div>
+          <div class="arrow">worker</div>
+          <div class="node event">
+            <strong>Celery</strong>
+            <span>Optional worker task for publishing pending outbox rows</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Storage Responsibilities</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Storage</th>
+            <th>Responsibility</th>
+            <th>Why It Fits</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>PostgreSQL</code></td>
+            <td>Core stores, users, refresh tokens, store services, outbox rows</td>
+            <td>Strong consistency, relational constraints, transactional rollback for CSV imports</td>
+          </tr>
+          <tr>
+            <td><code>MongoDB</code></td>
+            <td>Search analytics and auth/admin activity logs</td>
+            <td>Flexible documents for operational visibility without changing relational schema</td>
+          </tr>
+          <tr>
+            <td><code>Redis</code></td>
+            <td>Geocoding cache, general cache, public search rate limiting</td>
+            <td>Low-latency key-value access with in-memory fallback</td>
+          </tr>
+          <tr>
+            <td><code>Kafka</code></td>
+            <td>Lifecycle events for auth, stores, users, and imports</td>
+            <td>Decouples downstream consumers from request handling</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>MongoDB Use Cases</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Search Logs</h3>
+          <p>
+            Public store searches record the search mode, original query, filters, resolved coordinates,
+            result count, client IP, and timestamp in <code>search_logs</code>.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Activity Logs</h3>
+          <p>
+            Auth, store admin, user admin, and CSV import actions record the event type, actor,
+            entity, safe event data, and timestamp in <code>activity_logs</code>.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Operational Views</h3>
+          <p>
+            Admins can query recent MongoDB logs through API endpoints without reading directly from
+            the MongoDB shell.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Request Flows</h2>
+      <div class="two-col">
+        <div class="card">
+          <h3>Public Store Search</h3>
+          <div class="flow">
+            <div class="step">
+              <p>FastAPI validates exactly one location mode: coordinates, address, or ZIP code.</p>
+            </div>
+            <div class="step">
+              <p>Rate limiting runs per client IP using Redis or in-memory fallback.</p>
+            </div>
+            <div class="step">
+              <p>Address and ZIP searches resolve coordinates through the geocoder and cache.</p>
+            </div>
+            <div class="step">
+              <p>PostgreSQL returns active stores in radius with service, type, and open-now filters.</p>
+            </div>
+            <div class="step">
+              <p>MongoDB records a best-effort <code>search_logs</code> document after the response result is built.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Admin Write</h3>
+          <div class="flow">
+            <div class="step">
+              <p>JWT authentication loads the active user and role dependency checks authorization.</p>
+            </div>
+            <div class="step">
+              <p>The route updates PostgreSQL inside the main request transaction.</p>
+            </div>
+            <div class="step">
+              <p>When Kafka is enabled, a matching outbox row is created in the same transaction.</p>
+            </div>
+            <div class="step">
+              <p>After commit, pending outbox rows are published to Kafka when available.</p>
+            </div>
+            <div class="step">
+              <p>MongoDB records a best-effort <code>activity_logs</code> document after PostgreSQL commit.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>MongoDB Document Shapes</h2>
+      <div class="two-col">
+        <pre><code>{
+  "occurred_at": "2026-07-26T15:45:10Z",
+  "client_ip": "203.0.113.20",
+  "search_mode": "postal_code",
+  "query": {"postal_code": "60601"},
+  "filters": {
+    "radius_miles": 10,
+    "services": ["pickup"],
+    "store_types": [],
+    "open_now": false
+  },
+  "resolved_location": {
+    "latitude": 41.8781,
+    "longitude": -87.6298
+  },
+  "result_count": 5
+}</code></pre>
+        <pre><code>{
+  "occurred_at": "2026-07-26T15:47:04Z",
+  "event_type": "store.updated",
+  "entity": {
+    "type": "store",
+    "id": "S2001"
+  },
+  "actor": {
+    "user_id": "UADMIN01",
+    "email": "admin@test.com",
+    "role": "admin"
+  },
+  "data": {
+    "updated_fields": ["services", "status"],
+    "status": "temporarily_closed"
+  }
+}</code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>Operational Endpoints</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Endpoint</th>
+            <th>Purpose</th>
+            <th>Auth</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>GET /health</code></td>
+            <td>Reports app, PostgreSQL, Redis, Kafka, and MongoDB status</td>
+            <td>Public</td>
+          </tr>
+          <tr>
+            <td><code>GET /api/admin/activity/search-logs</code></td>
+            <td>Reads recent MongoDB public search logs</td>
+            <td>Admin</td>
+          </tr>
+          <tr>
+            <td><code>GET /api/admin/activity/audit-logs</code></td>
+            <td>Reads recent MongoDB auth/admin activity logs</td>
+            <td>Admin</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Failure Handling</h2>
+      <div class="grid">
+        <div class="card store">
+          <h3>PostgreSQL</h3>
+          <p>Core requests depend on PostgreSQL. Health reports <code>error</code> if the database cannot answer <code>SELECT 1</code>.</p>
+        </div>
+        <div class="card aux">
+          <h3>MongoDB</h3>
+          <p>MongoDB writes are best-effort after PostgreSQL commits. Logging failures are captured in health state but do not fail core requests.</p>
+        </div>
+        <div class="card event">
+          <h3>Kafka</h3>
+          <p>When enabled, publish failures update outbox retry state. Celery can retry pending events asynchronously.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Store Locator API system design. Keep PostgreSQL as the source of truth; use MongoDB for flexible operational documents.
+  </footer>
+</body>
+</html>
